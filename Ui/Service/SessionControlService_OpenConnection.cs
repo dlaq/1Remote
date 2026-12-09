@@ -318,6 +318,13 @@ namespace _1RM.Service
             }
             else if (protocolClone is RDP rdp)
             {
+                if (_configurationService.General.UseNativeMstscFullScreenSwitcher
+                    && rdp.RdpFullScreenFlag != ERdpFullScreenFlag.Disable
+                    && string.IsNullOrEmpty(assignTabToken))
+                {
+                    IoC.Get<NativeMstsc.NativeMstscSessionService>().LaunchOrActivate(rdp);
+                    return "";
+                }
                 if (rdp.IsNeedRunWithMstsc())
                 {
                     ConnectRdpByMstsc(rdp);

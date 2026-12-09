@@ -5,8 +5,9 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
         xmlns:host="clr-namespace:_1RM.View.Host"
+        xmlns:overlay="clr-namespace:_1RM.View.Host.Overlay"
         mc:Ignorable="d"
-        d:DataContext="{d:DesignInstance host:TabWindowViewModel}"
+        d:DataContext="{d:DesignInstance overlay:IOverlayTabBarAdapter}"
         Title="TabBarOverlay" Height="32" Width="640"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         WindowStartupLocation="Manual"
@@ -201,7 +202,7 @@
                         attachProperty:VisionElement.OpacityAccent="0.9"
                         attachProperty:VisionElement.BackgroundAccent="Transparent"
                         Command="{Binding DataContext.CmdClose, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                        CommandParameter="{Binding Content.ConnectionId}">
+                        CommandParameter="{Binding SessionKey}">
                     <Path Data="F1 M 47.910156 -44.000000 L 87.183594 -4.683594 L 83.316406 -0.816406 L 44.000000 -40.089844 L 4.683594 -0.816406 L 0.816406 -4.683594 L 40.089844 -44.000000 L 0.816406 -83.316406 L 4.683594 -87.183594 L 44.000000 -47.910156 L 83.316406 -87.183594 L 87.183594 -83.316406 Z "
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}"
                           Fill="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}"
@@ -254,7 +255,7 @@
                         attachProperty:VisionElement.OpacityAccent="0.9"
                         attachProperty:VisionElement.BackgroundAccent="Transparent"
                         Command="{Binding DataContext.CmdClose, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                        CommandParameter="{Binding Content.ConnectionId}">
+                        CommandParameter="{Binding SessionKey}">
                     <Path Data="F1 M 47.910156 -44.000000 L 87.183594 -4.683594 L 83.316406 -0.816406 L 44.000000 -40.089844 L 4.683594 -0.816406 L 0.816406 -4.683594 L 40.089844 -44.000000 L 0.816406 -83.316406 L 4.683594 -87.183594 L 44.000000 -47.910156 L 83.316406 -87.183594 L 87.183594 -83.316406 Z "
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}"
                           Fill="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}"
@@ -303,7 +304,8 @@
                 <CheckBox Content="{DynamicResource 'Pin tab bar (disable auto-hide, always visible)'}"
                           IsChecked="{Binding IsTabBarOverlayPinned, Mode=TwoWay}" />
                 <CheckBox Content="{DynamicResource 'Auto-hide the tab bar; move the mouse to the top edge of the window to show it'}"
-                          IsChecked="{Binding SettingsPage.GeneralSettingViewModel.TabWindowAutoHideTabBar}" />
+                          IsChecked="{Binding IsAutoHideSettingChecked, Mode=TwoWay}"
+                          Visibility="{Binding AutoHideOptionVisibility}" />
             </ContextMenu>
         </Border.ContextMenu>
 
@@ -462,11 +464,8 @@
                             Background="Transparent" Focusable="False">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource ButtonBarPrimaryStyle}">
-                                <Setter Property="Visibility" Value="Visible" />
+                                <Setter Property="Visibility" Value="{Binding BtnHostFullScreenVisibility}" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding WindowResizeMode}" Value="NoResize">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
                                     <Trigger Property="IsEnabled" Value="False">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </Trigger>
@@ -501,6 +500,7 @@
                     <Button x:Name="BtnRefitResolution"
                             ToolTip="{DynamicResource 'Fit the remote resolution to the window now'}"
                             Command="{Binding CmdRefitResolution}"
+                            Visibility="{Binding BtnRefitResolutionVisibility}"
                             Width="{Binding ActionButtonWidth, RelativeSource={RelativeSource AncestorType={x:Type host:TabBarOverlayView}}}"
                             Height="{Binding ActionButtonHeight, RelativeSource={RelativeSource AncestorType={x:Type host:TabBarOverlayView}}}"
                             Background="Transparent" Focusable="False"
@@ -517,8 +517,10 @@
                         </Viewbox>
                     </Button>
 
-                    <Button ToolTip="{DynamicResource 'Minimize'}"
+                    <Button x:Name="BtnMinimize"
+                            ToolTip="{Binding MinimizeButtonToolTip}"
                             Command="{Binding CmdGoMinimize}"
+                            PreviewMouseRightButtonUp="BtnMinimize_OnPreviewMouseRightButtonUp"
                             Width="{Binding ActionButtonWidth, RelativeSource={RelativeSource AncestorType={x:Type host:TabBarOverlayView}}}"
                             Height="{Binding ActionButtonHeight, RelativeSource={RelativeSource AncestorType={x:Type host:TabBarOverlayView}}}"
                             Background="Transparent" Focusable="False"
@@ -536,12 +538,7 @@
                             PreviewMouseRightButtonUp="BtnMaximize_OnPreviewMouseRightButtonUp">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource ButtonBarPrimaryStyle}">
-                                <Setter Property="Visibility" Value="Visible" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding WindowResizeMode}" Value="NoResize">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
+                                <Setter Property="Visibility" Value="{Binding BtnMaximizeVisibility}" />
                             </Style>
                         </Button.Style>
                         <Path Width="{Binding ActionSmallIconSize, RelativeSource={RelativeSource AncestorType={x:Type host:TabBarOverlayView}}}"

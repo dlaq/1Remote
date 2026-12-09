@@ -352,4 +352,10 @@
     <s:String x:Key="ListViewMode_Card">卡片</s:String>
     <s:String x:Key="ListViewMode_Tree">树形</s:String>
     <s:String x:Key="Do not check for new version">不检查新版本</s:String>
+    <s:String x:Key="Use native multi-process mstsc.exe full-screen with floating switcher bar">RDP 全屏使用原生多进程 mstsc.exe 并启用全局悬浮切换栏</s:String>
+    <s:String x:Key="Include externally opened mstsc.exe full-screen windows in switcher bar">悬浮切换栏同时纳入外部手动打开的 mstsc.exe 全屏窗口</s:String>
+    <s:String x:Key="Minimize all full-screen sessions to desktop (Right-click: current only)">最小化全部全屏远程桌面回到本地（右键仅最小化当前）</s:String>
+    <s:String x:Key="Minimize current session only">仅最小化当前会话</s:String>
+    <s:String x:Key="Are you sure you want to disconnect '{0}'?">确定要断开远程桌面「{0}」吗？</s:String>
+    <s:String x:Key="Are you sure you want to disconnect all {0} sessions?">确定要断开全部 {0} 个远程桌面吗？</s:String>
 </ResourceDictionary>

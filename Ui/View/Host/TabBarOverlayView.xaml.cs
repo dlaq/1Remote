@@ -8,6 +8,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using _1RM.Service;
+using _1RM.Utils;
+using _1RM.View.Host.Overlay;
 using Stylet;
 
 namespace _1RM.View.Host
@@ -48,12 +50,20 @@ namespace _1RM.View.Host
 
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private static readonly IntPtr HWND_TOPMOST = new(-1);
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
         private static extern int GetWindowLongW(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
         private static extern int SetWindowLongW(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
         // Persisted layout shared within the process and synced to GeneralConfig.
         private static bool _layoutLoaded;
@@ -76,7 +86,9 @@ namespace _1RM.View.Host
             }
         }
 
-        private readonly TabWindowView _owner;
+        private readonly TabWindowView? _owner;
+        private readonly IOverlayTabBarAdapter _adapter;
+        private readonly bool _ownsAdapter;
         private IntPtr _ownerHandle;
         private IntPtr _handle;
         private bool _shownOnce;
@@ -169,7 +181,7 @@ namespace _1RM.View.Host
             nameof(AllTabsArrowHeight), typeof(double), typeof(TabBarOverlayView), new PropertyMetadata(5.0));
         public double AllTabsArrowHeight { get => (double)GetValue(AllTabsArrowHeightProperty); set => SetValue(AllTabsArrowHeightProperty, value); }
 
-        private TabItemViewModel? _dragCandidateItem;
+        private IOverlayTabItem? _dragCandidateItem;
         private ListBoxItem? _draggedContainer;
         private Point _tabDragStartPoint;
         private bool _isTabDragging;
@@ -195,13 +207,28 @@ namespace _1RM.View.Host
         public event Action? UserInteracted;
 
         public TabBarOverlayView(TabWindowView owner)
+            : this(owner, new TabWindowOverlayAdapter(owner), ownsAdapter: true)
+        {
+        }
+
+        public TabBarOverlayView(IOverlayTabBarAdapter adapter)
+            : this(null, adapter, ownsAdapter: false)
+        {
+        }
+
+        private TabBarOverlayView(TabWindowView? owner, IOverlayTabBarAdapter adapter, bool ownsAdapter)
         {
             EnsureLayoutLoaded();
             InitializeComponent();
             _owner = owner;
-            Owner = owner;
-            DataContext = owner.DataContext;
-            _ownerHandle = new WindowInteropHelper(owner).Handle;
+            _adapter = adapter;
+            _ownsAdapter = ownsAdapter;
+            if (owner != null)
+            {
+                Owner = owner;
+                _ownerHandle = new WindowInteropHelper(owner).Handle;
+            }
+            DataContext = adapter;
             Dock = _rememberedDock;
 
             // showing the bar on hover must not steal keyboard focus from the remote session
@@ -257,7 +284,21 @@ namespace _1RM.View.Host
             grip.LostMouseCapture += (_, _) => EndResize(save: true);
         }
 
-        private TabWindowViewModel? Vm => DataContext as TabWindowViewModel;
+        private IOverlayTabBarAdapter Adapter => _adapter;
+
+        private IntPtr ResolveMonitorReferenceHwnd()
+        {
+            if (_owner != null)
+            {
+                if (_ownerHandle == IntPtr.Zero)
+                    _ownerHandle = new WindowInteropHelper(_owner).Handle;
+                return _ownerHandle;
+            }
+            return _adapter.GetMonitorReferenceHwnd();
+        }
+
+        private Visual? ResolveDpiReferenceVisual()
+            => _owner ?? _adapter.GetDpiReferenceVisual();
 
         private static void EnsureLayoutLoaded()
         {
@@ -383,14 +424,44 @@ namespace _1RM.View.Host
             _isBarVisible = false;
             _isInteracting = false;
             _handle = IntPtr.Zero;
+            if (_ownsAdapter && _adapter is IDisposable disposable)
+                disposable.Dispose();
             base.OnClosed(e);
+        }
+
+        public void EnsureTopmostNoActivate(bool forceBounce = false)
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                const uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                if (forceBounce)
+                {
+                    SetWindowPos(_handle, new IntPtr(-2), 0, 0, 0, 0, flags);
+                }
+                SetWindowPos(_handle, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            }
+        }
+
+        public bool ShowConfirmDialog(string message)
+        {
+            _isInteracting = true;
+            try
+            {
+                EnsureTopmostNoActivate();
+                return MessageBox.Show(this, message, IoC.Translate("Warning"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+            }
+            finally
+            {
+                _isInteracting = false;
+                UserInteracted?.Invoke();
+            }
         }
 
         /// <summary>Shows the bar without activating it, so typing inside the session continues.</summary>
         public void ShowWithoutActivating()
         {
-            _ownerHandle = new WindowInteropHelper(_owner).Handle;
-            Topmost = _owner.Topmost;
+            _ownerHandle = ResolveMonitorReferenceHwnd();
+            Topmost = _owner != null ? _owner.Topmost : true;
             ApplyOrientationLayout();
             UpdateDockPosition();
             if (!_shownOnce)
@@ -405,6 +476,11 @@ namespace _1RM.View.Host
                 // Visibility keeps the no-activation semantics on re-show (Show() would activate)
                 _isBarVisible = true;
                 Visibility = Visibility.Visible;
+            }
+            if (_owner == null)
+            {
+                UpdateDockPosition();
+                EnsureTopmostNoActivate(forceBounce: true);
             }
         }
 
@@ -423,8 +499,9 @@ namespace _1RM.View.Host
             if (_handle != IntPtr.Zero && TabBarOverlayLayoutHelper.GetWindowRect(_handle, out rectPx))
                 return true;
 
-            var ownerHwnd = _ownerHandle != IntPtr.Zero ? _ownerHandle : new WindowInteropHelper(_owner).Handle;
-            var monitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, _owner, ownerHwnd);
+            var ownerHwnd = ResolveMonitorReferenceHwnd();
+            var dpiVisual = ResolveDpiReferenceVisual();
+            var monitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, dpiVisual, ownerHwnd);
             var dockDip = TabBarOverlayLayoutHelper.ComputeDockRect(
                 monitorDip,
                 Dock,
@@ -436,7 +513,7 @@ namespace _1RM.View.Host
                 _rememberedFloatOffsetY,
                 _rememberedHorizontalHeight,
                 _rememberedVerticalWidth);
-            var (scaleX, scaleY) = TabBarOverlayLayoutHelper.GetScale(this, _owner);
+            var (scaleX, scaleY) = TabBarOverlayLayoutHelper.GetScale(this, dpiVisual);
             rectPx = new TabBarOverlayLayoutHelper.RECT
             {
                 Left = (int)Math.Round(dockDip.Left * scaleX),
@@ -643,10 +720,8 @@ namespace _1RM.View.Host
         /// <summary>Positions and sizes the bar within the owner's current monitor in DIPs.</summary>
         public void UpdateDockPosition()
         {
-            if (_ownerHandle == IntPtr.Zero)
-                _ownerHandle = new WindowInteropHelper(_owner).Handle;
-
-            var monitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, _owner, _ownerHandle);
+            _ownerHandle = ResolveMonitorReferenceHwnd();
+            var monitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, ResolveDpiReferenceVisual(), _ownerHandle);
             var rect = TabBarOverlayLayoutHelper.ComputeDockRect(
                 monitorDip,
                 Dock,
@@ -697,31 +772,38 @@ namespace _1RM.View.Host
                 _ => PlacementMode.Bottom,
             };
 
-            var menu = _owner.BuildSavedConnectionsContextMenu(
+            var menu = _adapter.BuildSavedConnectionsMenu(
                 BtnQuickConnect,
                 placement,
-                onOpenedAction: () => _isInteracting = true,
-                onClosedAction: () =>
+                onOpened: () => _isInteracting = true,
+                onClosed: () =>
                 {
                     _isInteracting = false;
                     UserInteracted?.Invoke();
                 },
-                onSelectedExistingTab: () =>
+                onSelectedExisting: () =>
                 {
-                    if (Vm?.SelectedItem != null)
-                        TabStrip.ScrollIntoView(Vm.SelectedItem);
+                    if (_adapter.SelectedItem != null)
+                        TabStrip.ScrollIntoView(_adapter.SelectedItem);
                     UserInteracted?.Invoke();
-                    _owner.FocusTabContentFromOverlay();
+                    _adapter.FocusContentAfterOverlayInteraction();
                 });
 
             menu.IsOpen = true;
             e.Handled = true;
         }
 
+        private void BtnMinimize_OnPreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            _adapter.MinimizeSingleItem(_adapter.SelectedItem);
+            UserInteracted?.Invoke();
+        }
+
         private void BtnMaximize_OnPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            Vm?.CmdEnterFullScreenCovering.Execute(null);
+            _adapter.EnterFullScreenCovering();
             UserInteracted?.Invoke();
         }
 
@@ -732,7 +814,7 @@ namespace _1RM.View.Host
 
         private void BtnAllTabs_OnClick(object sender, RoutedEventArgs e)
         {
-            if (Vm == null || Vm.Items.Count == 0)
+            if (_adapter.Items.Count == 0)
                 return;
 
             var menu = new ContextMenu
@@ -747,9 +829,9 @@ namespace _1RM.View.Host
                 StaysOpen = false,
             };
 
-            foreach (var item in Vm.Items)
+            foreach (var item in _adapter.Items)
             {
-                var isSelected = ReferenceEquals(item, Vm.SelectedItem);
+                var isSelected = ReferenceEquals(item, _adapter.SelectedItem);
                 var headerPanel = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -792,16 +874,10 @@ namespace _1RM.View.Host
                 var capturedItem = item;
                 menuItem.Click += (_, _) =>
                 {
-                    if (Vm == null)
-                        return;
-                    if (!ReferenceEquals(Vm.SelectedItem, capturedItem))
-                    {
-                        Shawn.Utils.SimpleLogHelper.Warning($"TabBarOverlay: tab '{capturedItem.DisplayName}' selected from list");
-                        Vm.SelectedItem = capturedItem;
-                    }
+                    _adapter.ActivateItem(capturedItem);
                     TabStrip.ScrollIntoView(capturedItem);
                     UserInteracted?.Invoke();
-                    _owner.FocusTabContentFromOverlay();
+                    _adapter.FocusContentAfterOverlayInteraction();
                 };
                 menu.Items.Add(menuItem);
             }
@@ -825,7 +901,7 @@ namespace _1RM.View.Host
                 {
                     if (ReferenceEquals(node, PinCheckBox) || ReferenceEquals(node, BtnRefitResolution))
                     {
-                        _owner.FocusTabContentFromOverlay();
+                        _adapter.FocusContentAfterOverlayInteraction();
                         break;
                     }
                     if (ReferenceEquals(node, ActionButtonsPanel))
@@ -851,17 +927,13 @@ namespace _1RM.View.Host
                 return;
 
             var container = ItemsControl.ContainerFromElement(TabStrip, source) as ListBoxItem;
-            if (container?.DataContext is TabItemViewModel item)
+            if (container?.DataContext is IOverlayTabItem item)
             {
                 UserInteracted?.Invoke();
-                if (Vm != null && !ReferenceEquals(Vm.SelectedItem, item))
-                {
-                    Shawn.Utils.SimpleLogHelper.Warning($"TabBarOverlay: tab '{item.DisplayName}' clicked -> selecting");
-                    Vm.SelectedItem = item;
-                }
+                _adapter.ActivateItem(item);
                 TabStrip.ScrollIntoView(item);
 
-                if (Vm != null && Vm.Items.Count > 1)
+                if (_adapter.Items.Count > 1)
                 {
                     _dragCandidateItem = item;
                     _draggedContainer = container;
@@ -880,7 +952,7 @@ namespace _1RM.View.Host
 
         private void TabStripOnPreviewMouseMove(object sender, MouseEventArgs e)
         {
-            if (_dragCandidateItem == null || Vm == null)
+            if (_dragCandidateItem == null)
                 return;
 
             if (e.LeftButton != MouseButtonState.Pressed)
@@ -889,8 +961,8 @@ namespace _1RM.View.Host
                 return;
             }
 
-            int currentIndex = Vm.Items.IndexOf(_dragCandidateItem);
-            if (currentIndex < 0 || Vm.Items.Count <= 1)
+            int currentIndex = _adapter.Items.IndexOf(_dragCandidateItem);
+            if (currentIndex < 0 || _adapter.Items.Count <= 1)
             {
                 EndTabDrag(focusOwner: false);
                 return;
@@ -935,7 +1007,7 @@ namespace _1RM.View.Host
                 return;
             }
 
-            while (currentIndex < Vm.Items.Count - 1)
+            while (currentIndex < _adapter.Items.Count - 1)
             {
                 if (!TryGetContainerSpan(currentIndex + 1, isVertical, out var nextStart, out var nextLen))
                     break;
@@ -946,7 +1018,7 @@ namespace _1RM.View.Host
                 if (cursorMain <= threshold)
                     break;
 
-                if (!Vm.MoveTab(currentIndex, currentIndex + 1))
+                if (!_adapter.MoveTab(currentIndex, currentIndex + 1))
                     break;
 
                 currentIndex++;
@@ -966,7 +1038,7 @@ namespace _1RM.View.Host
                 if (cursorMain >= threshold)
                     break;
 
-                if (!Vm.MoveTab(currentIndex, currentIndex - 1))
+                if (!_adapter.MoveTab(currentIndex, currentIndex - 1))
                     break;
 
                 currentIndex--;
@@ -994,7 +1066,7 @@ namespace _1RM.View.Host
             return length > 0;
         }
 
-        private void ApplyDraggedVisual(TabItemViewModel item)
+        private void ApplyDraggedVisual(IOverlayTabItem item)
         {
             var nextContainer = TabStrip.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem;
             if (_draggedContainer != null && !ReferenceEquals(_draggedContainer, nextContainer))
@@ -1027,7 +1099,7 @@ namespace _1RM.View.Host
             _isInteracting = false;
             UserInteracted?.Invoke();
             if (focusOwner)
-                _owner.FocusTabContentFromOverlay();
+                _adapter.FocusContentAfterOverlayInteraction();
         }
 
         private void TabStripOnLostMouseCapture(object sender, MouseEventArgs e)
@@ -1053,10 +1125,10 @@ namespace _1RM.View.Host
                 return;
 
             var container = ItemsControl.ContainerFromElement(TabStrip, source) as ListBoxItem;
-            if (container?.DataContext is TabItemViewModel)
+            if (container?.DataContext is IOverlayTabItem)
             {
                 UserInteracted?.Invoke();
-                _owner.FocusTabContentFromOverlay();
+                _adapter.FocusContentAfterOverlayInteraction();
             }
         }
 
@@ -1068,13 +1140,13 @@ namespace _1RM.View.Host
             if (IsInteractiveChild(source))
                 return;
             var container = ItemsControl.ContainerFromElement(TabStrip, source) as ListBoxItem;
-            if (container?.DataContext is TabItemViewModel item && Vm != null)
+            if (container?.DataContext is IOverlayTabItem item)
             {
                 UserInteracted?.Invoke();
-                var connId = item.Content.ConnectionId;
-                if (Vm.CmdClose.CanExecute(connId))
+                var key = item.SessionKey;
+                if (_adapter.CmdClose.CanExecute(key))
                 {
-                    Vm.CmdClose.Execute(connId);
+                    _adapter.CmdClose.Execute(key);
                 }
                 e.Handled = true;
             }
@@ -1094,7 +1166,7 @@ namespace _1RM.View.Host
         {
             var source = e.OriginalSource as DependencyObject;
             var container = ItemsControl.ContainerFromElement(TabStrip, source) as ListBoxItem;
-            if (container?.DataContext is not TabItemViewModel item)
+            if (container?.DataContext is not IOverlayTabItem item)
                 return;
 
             e.Handled = true;
@@ -1102,7 +1174,7 @@ namespace _1RM.View.Host
             ShowTabContextMenu(item, container);
         }
 
-        private void ShowTabContextMenu(TabItemViewModel item, UIElement placementTarget)
+        private void ShowTabContextMenu(IOverlayTabItem item, UIElement placementTarget)
         {
             var menu = new ContextMenu
             {
@@ -1111,56 +1183,65 @@ namespace _1RM.View.Host
                 StaysOpen = false,
             };
 
-            var reconnectItem = new MenuItem();
-            reconnectItem.SetResourceReference(HeaderedItemsControl.HeaderProperty, "Reconnect");
-            reconnectItem.Click += (_, _) =>
+            if (item.CanReconnect)
             {
-                item.Content.ReConn();
-                UserInteracted?.Invoke();
-                _owner.FocusTabContentFromOverlay();
-            };
-            menu.Items.Add(reconnectItem);
-
-            var refitItem = new MenuItem();
-            refitItem.SetResourceReference(HeaderedItemsControl.HeaderProperty, "Fit the remote resolution to the window now");
-            refitItem.Click += (_, _) =>
-            {
-                if (Vm != null && !ReferenceEquals(Vm.SelectedItem, item))
-                    Vm.SelectedItem = item;
-                if (Vm?.CmdRefitResolution.CanExecute(null) == true)
-                    Vm.CmdRefitResolution.Execute(null);
-                UserInteracted?.Invoke();
-                _owner.FocusTabContentFromOverlay();
-            };
-            menu.Items.Add(refitItem);
-
-            foreach (var entry in item.Content.MenuItems)
-            {
-                if (entry is MenuItem existing && existing.Header?.ToString() == "Ctrl + Alt + Del" && existing.Command != null)
+                var reconnectItem = new MenuItem();
+                reconnectItem.SetResourceReference(HeaderedItemsControl.HeaderProperty, "Reconnect");
+                reconnectItem.Click += (_, _) =>
                 {
-                    var cmd = existing.Command;
-                    var cmdParam = existing.CommandParameter;
-                    var cadItem = new MenuItem { Header = "Ctrl + Alt + Del" };
-                    cadItem.Click += (_, _) =>
-                    {
-                        if (cmd.CanExecute(cmdParam))
-                            cmd.Execute(cmdParam);
-                        UserInteracted?.Invoke();
-                    };
-                    menu.Items.Add(cadItem);
-                    break;
-                }
+                    _adapter.ReconnectItem(item);
+                    UserInteracted?.Invoke();
+                    _adapter.FocusContentAfterOverlayInteraction();
+                };
+                menu.Items.Add(reconnectItem);
             }
 
-            menu.Items.Add(new Separator());
+            if (item.CanRefitResolution)
+            {
+                var refitItem = new MenuItem();
+                refitItem.SetResourceReference(HeaderedItemsControl.HeaderProperty, "Fit the remote resolution to the window now");
+                refitItem.Click += (_, _) =>
+                {
+                    _adapter.RefitItemResolution(item);
+                    UserInteracted?.Invoke();
+                    _adapter.FocusContentAfterOverlayInteraction();
+                };
+                menu.Items.Add(refitItem);
+            }
+
+            if (item.CanSendCtrlAltDel)
+            {
+                var cadItem = new MenuItem { Header = "Ctrl + Alt + Del" };
+                cadItem.Click += (_, _) =>
+                {
+                    _adapter.SendCtrlAltDel(item);
+                    UserInteracted?.Invoke();
+                };
+                menu.Items.Add(cadItem);
+            }
+
+            if (item.CanMinimizeSingle)
+            {
+                var minSingleItem = new MenuItem();
+                minSingleItem.SetResourceReference(HeaderedItemsControl.HeaderProperty, "Minimize current session only");
+                minSingleItem.Click += (_, _) =>
+                {
+                    _adapter.MinimizeSingleItem(item);
+                    UserInteracted?.Invoke();
+                };
+                menu.Items.Add(minSingleItem);
+            }
+
+            if (menu.Items.Count > 0)
+                menu.Items.Add(new Separator());
 
             var closeItem = new MenuItem();
             closeItem.SetResourceReference(HeaderedItemsControl.HeaderProperty, "Close");
             closeItem.Click += (_, _) =>
             {
-                var connId = item.Content.ConnectionId;
-                if (Vm != null && Vm.CmdClose.CanExecute(connId))
-                    Vm.CmdClose.Execute(connId);
+                var key = item.SessionKey;
+                if (_adapter.CmdClose.CanExecute(key))
+                    _adapter.CmdClose.Execute(key);
             };
             menu.Items.Add(closeItem);
 
@@ -1231,14 +1312,14 @@ namespace _1RM.View.Host
         /// <summary>Called after a drag: dock to the nearest edge, or keep floating.</summary>
         private void SnapToNearestEdge()
         {
-            if (_ownerHandle == IntPtr.Zero)
-                _ownerHandle = new WindowInteropHelper(_owner).Handle;
+            _ownerHandle = ResolveMonitorReferenceHwnd();
+            var dpiVisual = ResolveDpiReferenceVisual();
 
-            var monitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, _owner, _ownerHandle);
+            var monitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, dpiVisual, _ownerHandle);
             Point cursorDip;
             if (TabBarOverlayLayoutHelper.GetCursorPos(out var ptPx))
             {
-                cursorDip = TabBarOverlayLayoutHelper.PhysicalPointToDip(ptPx.X, ptPx.Y, this, _owner);
+                cursorDip = TabBarOverlayLayoutHelper.PhysicalPointToDip(ptPx.X, ptPx.Y, this, dpiVisual);
             }
             else
             {
@@ -1277,8 +1358,8 @@ namespace _1RM.View.Host
         {
             if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
                 return;
-            if (_ownerHandle == IntPtr.Zero)
-                _ownerHandle = new WindowInteropHelper(_owner).Handle;
+            _ownerHandle = ResolveMonitorReferenceHwnd();
+            var dpiVisual = ResolveDpiReferenceVisual();
 
             _resizeEdge = edge;
             _resizeCaptureElement = grip;
@@ -1286,7 +1367,7 @@ namespace _1RM.View.Host
             _resizeStartWidth = ActualWidth > 0 ? ActualWidth : Width;
             _resizeStartHeight = ActualHeight > 0 ? ActualHeight : Height;
             _resizeStartScreenPx = PointToScreen(e.GetPosition(this));
-            _resizeMonitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, _owner, _ownerHandle);
+            _resizeMonitorDip = TabBarOverlayLayoutHelper.GetMonitorDipRect(this, dpiVisual, _ownerHandle);
             _isInteracting = true;
             grip.CaptureMouse();
             e.Handled = true;
@@ -1298,7 +1379,7 @@ namespace _1RM.View.Host
                 return;
 
             var pointPx = PointToScreen(e.GetPosition(this));
-            var (scaleX, scaleY) = TabBarOverlayLayoutHelper.GetScale(this, _owner);
+            var (scaleX, scaleY) = TabBarOverlayLayoutHelper.GetScale(this, ResolveDpiReferenceVisual());
             var dxDip = (pointPx.X - _resizeStartScreenPx.X) / scaleX;
             var dyDip = (pointPx.Y - _resizeStartScreenPx.Y) / scaleY;
             var isVertical = TabBarOverlayLayoutHelper.IsVerticalDock(Dock);

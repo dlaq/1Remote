@@ -76,6 +76,8 @@ namespace _1RM
             builder.Bind<ServerListPageViewModel>().ToSelf().InSingletonScope();
             builder.Bind<ServerTreeViewModel>().ToSelf().InSingletonScope();
             builder.Bind<SessionControlService>().ToSelf().InSingletonScope();
+            builder.Bind<_1RM.Service.NativeMstsc.NativeMstscSessionService>().ToSelf().InSingletonScope();
+            builder.Bind<_1RM.Service.NativeMstsc.NativeMstscOverlayController>().ToSelf().InSingletonScope();
 
             builder.Bind<ProcessingRingViewModel>().ToSelf();
             builder.Bind<IMessageBoxViewModel>().To<MessageBoxViewModel>();
@@ -109,6 +111,8 @@ namespace _1RM
             // init Database here after ui init, to show alert if db connection goes wrong.
             AppInitHelper.InitOnLaunch();
             IoC.Get<TaskTrayService>().TaskTrayInit();
+            IoC.Get<_1RM.Service.NativeMstsc.NativeMstscSessionService>().Initialize();
+            IoC.Get<_1RM.Service.NativeMstsc.NativeMstscOverlayController>().Start();
         }
 
 
@@ -121,6 +125,8 @@ namespace _1RM
                 Environment.Exit(1);
             });
             IoC.Get<TaskTrayService>().TaskTrayDispose();
+            IoC.Get<_1RM.Service.NativeMstsc.NativeMstscOverlayController>()?.Dispose();
+            IoC.Get<_1RM.Service.NativeMstsc.NativeMstscSessionService>()?.Release();
             IoC.Get<SessionControlService>()?.Release();
             if (IoC.Get<LauncherWindowViewModel>()?.View != null)
                 IoC.Get<LauncherWindowViewModel>()?.RequestClose();

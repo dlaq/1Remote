@@ -178,6 +178,32 @@ namespace _1RM.View.Settings.General
             }
         }
 
+        public bool UseNativeMstscFullScreenSwitcher
+        {
+            get => _configurationService.General.UseNativeMstscFullScreenSwitcher;
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _configurationService.General.UseNativeMstscFullScreenSwitcher, value))
+                {
+                    _configurationService.Save();
+                    IoC.TryGet<_1RM.Service.NativeMstsc.NativeMstscOverlayController>()?.OnSettingsChanged();
+                }
+            }
+        }
+
+        public bool NativeMstscIncludeExternalWindows
+        {
+            get => _configurationService.General.NativeMstscIncludeExternalWindows;
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _configurationService.General.NativeMstscIncludeExternalWindows, value))
+                {
+                    _configurationService.Save();
+                    IoC.TryGet<_1RM.Service.NativeMstsc.NativeMstscOverlayController>()?.OnSettingsChanged();
+                }
+            }
+        }
+
         private RelayCommand? _cmdExploreTo = null;
         public RelayCommand CmdExploreTo
         {

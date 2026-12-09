@@ -352,4 +352,10 @@
     <s:String x:Key="ListViewMode_Card">Card</s:String>
     <s:String x:Key="ListViewMode_Tree">Tree</s:String>
     <s:String x:Key="Do not check for new version">Do not check for new version</s:String>
+    <s:String x:Key="Use native multi-process mstsc.exe full-screen with floating switcher bar">Use native multi-process mstsc.exe full-screen with floating switcher bar</s:String>
+    <s:String x:Key="Include externally opened mstsc.exe full-screen windows in switcher bar">Include externally opened mstsc.exe full-screen windows in switcher bar</s:String>
+    <s:String x:Key="Minimize all full-screen sessions to desktop (Right-click: current only)">Minimize all full-screen sessions to desktop (Right-click: current only)</s:String>
+    <s:String x:Key="Minimize current session only">Minimize current session only</s:String>
+    <s:String x:Key="Are you sure you want to disconnect '{0}'?">Are you sure you want to disconnect '{0}'?</s:String>
+    <s:String x:Key="Are you sure you want to disconnect all {0} sessions?">Are you sure you want to disconnect all {0} sessions?</s:String>
 </ResourceDictionary>

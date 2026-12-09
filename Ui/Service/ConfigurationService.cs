@@ -134,6 +134,14 @@ namespace _1RM.Service
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public double TabBarOverlayFloatOffsetY = -1;
 
+        [DefaultValue(true)]
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
+        public bool UseNativeMstscFullScreenSwitcher = true;
+
+        [DefaultValue(true)]
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
+        public bool NativeMstscIncludeExternalWindows = true;
+
         /// <summary>
         /// DateTime format for file transmit host
         /// 0 = yyyy-MM-dd HH:mm:ss (24H)

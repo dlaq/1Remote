@@ -438,104 +438,25 @@ namespace _1RM.View.Host
                        && string.Equals(p.DataSource?.DataSourceName ?? "", server.DataSource?.DataSourceName ?? "", StringComparison.Ordinal);
             }
 
-            var menu = new ContextMenu
-            {
-                PlacementTarget = placementTarget,
-                Placement = placement,
-                StaysOpen = false,
-                MaxHeight = 520,
-            };
-
-            var servers = IoC.Get<GlobalData>().VmItemList
-                .OrderBy(x => x.CustomOrder)
-                .ThenBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            if (servers.Count == 0)
-            {
-                menu.Items.Add(new MenuItem
+            return _1RM.View.Host.Overlay.SavedConnectionsMenuBuilder.Build(
+                isAlreadyOpen: server => Vm.Items.Any(x => IsSameServer(x, server)),
+                onServerClicked: capturedServer =>
                 {
-                    Header = IoC.Translate("No saved connections"),
-                    IsEnabled = false,
-                });
-            }
-            else
-            {
-                foreach (var vm in servers)
-                {
-                    var capturedServer = vm.Server;
-                    var isOpen = Vm.Items.Any(x => IsSameServer(x, capturedServer));
-
-                    var headerPanel = new StackPanel
+                    var openTab = Vm.Items.FirstOrDefault(x => IsSameServer(x, capturedServer));
+                    if (openTab != null)
                     {
-                        Orientation = Orientation.Horizontal,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    };
-                    if (capturedServer.IconImg != null)
-                    {
-                        headerPanel.Children.Add(new Image
-                        {
-                            Source = capturedServer.IconImg,
-                            Width = 14,
-                            Height = 14,
-                            Margin = new Thickness(0, 0, 6, 0),
-                            VerticalAlignment = VerticalAlignment.Center,
-                        });
+                        if (!ReferenceEquals(Vm.SelectedItem, openTab))
+                            Vm.SelectedItem = openTab;
+                        onSelectedExistingTab?.Invoke();
+                        FocusOnTabContent();
+                        return;
                     }
-                    headerPanel.Children.Add(new TextBlock
-                    {
-                        Text = vm.DisplayName,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        FontWeight = isOpen ? FontWeights.SemiBold : FontWeights.Normal,
-                    });
-                    if (!string.IsNullOrWhiteSpace(vm.SubTitle)
-                        && !string.Equals(vm.SubTitle, vm.DisplayName, StringComparison.Ordinal))
-                    {
-                        headerPanel.Children.Add(new TextBlock
-                        {
-                            Text = $"  ({vm.SubTitle})",
-                            VerticalAlignment = VerticalAlignment.Center,
-                            Opacity = 0.6,
-                        });
-                    }
-
-                    var menuItem = new MenuItem
-                    {
-                        Header = headerPanel,
-                    };
-                    if (isOpen)
-                    {
-                        menuItem.Icon = new System.Windows.Shapes.Path
-                        {
-                            Width = 11,
-                            Height = 11,
-                            Stretch = Stretch.Uniform,
-                            Fill = TryFindResource("PrimaryTextBrush") as Brush ?? Brushes.White,
-                            Data = Geometry.Parse("M 1,5 L 4.5,8.5 L 11,1.5 L 9.8,0.3 L 4.5,6.1 L 2.2,3.8 Z"),
-                        };
-                    }
-
-                    menuItem.Click += (_, _) =>
-                    {
-                        var openTab = Vm.Items.FirstOrDefault(x => IsSameServer(x, capturedServer));
-                        if (openTab != null)
-                        {
-                            if (!ReferenceEquals(Vm.SelectedItem, openTab))
-                                Vm.SelectedItem = openTab;
-                            onSelectedExistingTab?.Invoke();
-                            FocusOnTabContent();
-                            return;
-                        }
-                        GlobalEventHelper.OnRequestServerConnect?.Invoke(capturedServer, fromView: "TabBar", assignTabToken: Vm.Token);
-                    };
-
-                    menu.Items.Add(menuItem);
-                }
-            }
-
-            menu.Opened += (_, _) => onOpenedAction?.Invoke();
-            menu.Closed += (_, _) => onClosedAction?.Invoke();
-            return menu;
+                    GlobalEventHelper.OnRequestServerConnect?.Invoke(capturedServer, fromView: "TabBar", assignTabToken: Vm.Token);
+                },
+                placementTarget: placementTarget,
+                placement: placement,
+                onOpenedAction: onOpenedAction,
+                onClosedAction: onClosedAction);
         }
 
         private void BtnQuickConnect_OnClick(object sender, RoutedEventArgs e)

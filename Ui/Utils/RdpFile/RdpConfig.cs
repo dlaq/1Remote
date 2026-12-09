@@ -131,10 +131,10 @@ namespace _1RM.Utils.RdpFile
         public int DisableWallpaper { get; set; } = 1;
 
         [RdpConfName("allow font smoothing:i:")]
-        public int AllowFontSmoothing { get; set; } = 0;
+        public int AllowFontSmoothing { get; set; } = 1;
 
         [RdpConfName("allow desktop composition:i:")]
-        public int AllowDesktopComposition { get; set; } = 0;
+        public int AllowDesktopComposition { get; set; } = 1;
 
         [RdpConfName("disable full window drag:i:")]
         public int DisableFullWindowDrag { get; set; } = 1;

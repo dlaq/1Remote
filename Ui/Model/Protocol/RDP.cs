@@ -801,7 +801,9 @@ namespace _1RM.Model.Protocol
 
                 case EDisplayPerformance.High:
                     rdpConfig.SessionBpp = 32;
-                    rdpConfig.ConnectionType = 7;
+                    rdpConfig.ConnectionType = 6;
+                    rdpConfig.NetworkAutodetect = 0;
+                    rdpConfig.BandwidthAutodetect = 0;
                     rdpConfig.AllowDesktopComposition = 1;
                     rdpConfig.AllowFontSmoothing = 1;
                     rdpConfig.DisableFullWindowDrag = 0;
@@ -813,7 +815,12 @@ namespace _1RM.Model.Protocol
 
                 case EDisplayPerformance.Auto:
                 default:
+                    rdpConfig.SessionBpp = 32;
+                    rdpConfig.ConnectionType = 7;
                     rdpConfig.NetworkAutodetect = 1;
+                    rdpConfig.BandwidthAutodetect = 1;
+                    rdpConfig.AllowDesktopComposition = 1;
+                    rdpConfig.AllowFontSmoothing = 1;
                     break;
             }
 
